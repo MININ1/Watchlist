@@ -84,6 +84,7 @@ function Watchlist() {
   const [delId, setDelId] = useState(null)
   const [busy, setBusy] = useState(null)
   const [report, setReport] = useState(null)
+  const [menu, setMenu] = useState(false)
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('entries').select('*')
@@ -192,6 +193,7 @@ function Watchlist() {
   async function importFile(e) {
     const file = e.target.files[0]
     e.target.value = ''
+    setMenu(false)
     if (!file) return
     try {
       const arr = JSON.parse(await file.text())
@@ -287,8 +289,21 @@ function Watchlist() {
 
   return (
     <main>
-      <h1>🎬 Meine Watchlist</h1>
-      <div id="count">{open} offen · {items.length - open} gesehen</div>
+      <div className="head">
+        <div>
+          <h1>🎬 Meine Watchlist</h1>
+          <div id="count">{open} offen · {items.length - open} gesehen</div>
+        </div>
+        <button className="menubtn" aria-label="Menü" onClick={() => setMenu(!menu)}>{menu ? '✕' : '⋯'}</button>
+      </div>
+      {menu && (
+        <div className="box menu">
+          {items.some((x) => !x.tmdb_id) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster ergänzen ({items.filter((x) => !x.tmdb_id).length})</button>}
+          <button onClick={() => { setMenu(false); download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2)) }}>⬇ Export</button>
+          <label className="menuitem">⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
+          <button onClick={() => supabase.auth.signOut()}>Abmelden</button>
+        </div>
+      )}
       {err && <div className="err">{err}</div>}
 
       <form onSubmit={submit}>
@@ -463,12 +478,6 @@ function Watchlist() {
         </div>
       ))}
 
-      <div className="foot">
-        {items.some((x) => !x.tmdb_id) && <button className="link" disabled={!!busy} onClick={enrich}>🖼 Poster ergänzen ({items.filter((x) => !x.tmdb_id).length})</button>}
-        <button className="link" onClick={() => download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2))}>⬇ Export</button>
-        <label className="link" style={{ cursor: 'pointer' }}>⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
-        <button className="link" onClick={() => supabase.auth.signOut()}>Abmelden</button>
-      </div>
     </main>
   )
 }
