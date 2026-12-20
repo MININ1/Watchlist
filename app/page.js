@@ -82,6 +82,8 @@ function Watchlist() {
   const [pick, setPick] = useState(null)
   const [stats, setStats] = useState(false)
   const [delId, setDelId] = useState(null)
+  const [busy, setBusy] = useState(null)
+  const [report, setReport] = useState(null)
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('entries').select('*')
@@ -210,6 +212,38 @@ function Watchlist() {
       if (error) setErr(msg(error))
       else { setErr(''); alert(`${fresh.length} Einträge importiert, ${rows.length - fresh.length} übersprungen (schon vorhanden).`); load() }
     } catch { setErr('Die Datei konnte nicht gelesen werden.') }
+  }
+
+  async function enrich() {
+    const todo = items.filter((x) => !x.tmdb_id)
+    if (!todo.length) return alert('Alle Einträge haben schon Daten aus TMDB.')
+    if (!confirm(`Für ${todo.length} Einträge in TMDB suchen und Poster, Jahr und Genres ergänzen? Titel, Notizen und Status bleiben unverändert.`)) return
+    const norm = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+    const miss = []
+    let ok = 0
+    let idx = 0
+    setReport(null)
+    setBusy({ n: 0, total: todo.length })
+    async function one(x) {
+      try {
+        const r = await fetch('/api/tmdb/search?q=' + encodeURIComponent(x.title))
+        const j = await r.json()
+        const n = norm(x.title)
+        const m = (j.results || []).find((c) => c.kind === x.kind && (norm(c.title) === n || norm(c.original) === n))
+        if (!m) { miss.push(x.title); return }
+        const patch = { tmdb_id: m.tmdb_id, poster_path: m.poster_path, year: m.year, overview: m.overview || null, genres: uniq([...(x.genres || []), ...m.genres]) }
+        const { error } = await supabase.from('entries').update(patch).eq('id', x.id)
+        if (error) miss.push(x.title)
+        else ok++
+      } catch { miss.push(x.title) }
+      setBusy((b) => (b ? { ...b, n: b.n + 1 } : b))
+    }
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (idx < todo.length) await one(todo[idx++])
+    }))
+    await load()
+    setBusy(null)
+    setReport({ ok, miss: miss.sort((a, b) => a.localeCompare(b, 'de')) })
   }
 
   const plOpts = useMemo(() => uniq([...PL, ...items.map((x) => x.platform).filter(Boolean)]), [items])
@@ -347,6 +381,14 @@ function Watchlist() {
         </select>
       </div>
 
+      {busy && <div className="box"><b>Poster werden geholt …</b><div className="m">{busy.n} von {busy.total}. Bitte die Seite offen lassen.</div></div>}
+      {report && (
+        <div className="box">
+          <b>{report.ok} Einträge ergänzt.</b>
+          {report.miss.length > 0 && <div className="m">Nicht eindeutig gefunden ({report.miss.length}), die kannst du über „Bearbeiten“ und die Suche selbst zuordnen: {report.miss.join(', ')}</div>}
+          <button onClick={() => setReport(null)}>Schließen</button>
+        </div>
+      )}
       {stats && <Stats items={items} />}
       {pick && (
         <div className="box">
@@ -407,6 +449,7 @@ function Watchlist() {
       ))}
 
       <div className="foot">
+        {items.some((x) => !x.tmdb_id) && <button className="link" disabled={!!busy} onClick={enrich}>🖼 Poster ergänzen ({items.filter((x) => !x.tmdb_id).length})</button>}
         <button className="link" onClick={() => download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2))}>⬇ Export</button>
         <label className="link" style={{ cursor: 'pointer' }}>⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
         <button className="link" onClick={() => supabase.auth.signOut()}>Abmelden</button>
