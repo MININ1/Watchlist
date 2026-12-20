@@ -57,3 +57,9 @@ form{background:var(--card);border:1px solid var(--line);border-radius:14px;padd
 .chipsel{position:relative;display:inline-block;cursor:pointer;border:1px dashed var(--muted);color:var(--muted)}
 .chip.pl.chipsel{border:1px solid transparent;color:#fff}
 .chipsel select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0;font-size:16px}
+
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.menubtn{font-size:22px;line-height:1;padding:6px 14px;margin-top:8px}
+.menu{display:grid;gap:8px;border-color:var(--line)}
+.menu button{margin:0;text-align:left}
+.menuitem{border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;background:var(--card)}
