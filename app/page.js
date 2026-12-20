@@ -147,6 +147,14 @@ function Watchlist() {
     window.scrollTo(0, 0)
   }
 
+  function setPlatform(x, v) {
+    if (v === '__custom') {
+      v = (prompt('Eigene Plattform:') || '').trim()
+      if (!v) return
+    }
+    update(x.id, { platform: v || null }, true)
+  }
+
   async function remove(id) {
     setItems((p) => p.filter((x) => x.id !== id))
     const { error } = await supabase.from('entries').delete().eq('id', id)
@@ -421,7 +429,13 @@ function Watchlist() {
             <div className="chips">
               <span className="chip">{x.kind}</span>
               {(x.genres || []).map((g) => <span key={g} className="chip">{g}</span>)}
-              {x.platform && <span className="chip pl" style={{ background: COL[x.platform] || '#6b7280' }}>{x.platform}</span>}
+              <select className={'chip chipsel' + (x.platform ? ' pl' : '')} aria-label="Wo gesehen?" value={x.platform || ''}
+                style={x.platform ? { background: COL[x.platform] || '#6b7280' } : undefined}
+                onChange={(e) => setPlatform(x, e.target.value)}>
+                <option value="">{x.platform ? 'Keine Plattform' : '＋ Wo gesehen?'}</option>
+                {uniq([...plOpts, ...(x.platform && !plOpts.includes(x.platform) ? [x.platform] : [])]).map((p) => <option key={p}>{p}</option>)}
+                <option value="__custom">Andere …</option>
+              </select>
             </div>
             {x.kind === 'Serie' && (x.season || x.episode) && (
               <div className="ep">{x.season ? `Staffel ${x.season}` : ''}{x.season && x.episode ? ', ' : ''}{x.episode ? `Folge ${x.episode}` : ''}</div>
