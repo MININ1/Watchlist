@@ -12,6 +12,12 @@ const fd = (t) => (t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit',
 const img = (p) => (p ? `https://image.tmdb.org/t/p/w185${p}` : null)
 const uniq = (a) => [...new Set(a)].sort((x, y) => x.localeCompare(y, 'de'))
 const match = (v, arr) => v === 'all' || (v === 'none' ? !arr.length : arr.includes(v))
+const msg = (e) =>
+  e.code === '23505' || /duplicate key/i.test(e.message || '')
+    ? 'Diesen Titel gibt es schon in deiner Liste.'
+    : /permission denied/i.test(e.message || '')
+      ? 'Dafür fehlt die Berechtigung. Bitte melde dich ab und wieder an.'
+      : 'Das hat nicht geklappt: ' + e.message
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
 
@@ -109,7 +115,8 @@ function Watchlist() {
     const row = keepDate ? patch : { ...patch, changed_at: new Date().toISOString() }
     setItems((p) => p.map((x) => (x.id === id ? { ...x, ...row } : x)))
     const { error } = await supabase.from('entries').update(row).eq('id', id)
-    if (error) { setErr(error.message); load() }
+    if (error) { await load(); setErr(msg(error)); return false }
+    return true
   }
 
   async function submit(e) {
@@ -123,10 +130,10 @@ function Watchlist() {
       season: s ? num(f.season) : null, episode: s ? num(f.episode) : null, note: f.note.trim() || null,
       poster_path: f.poster_path, tmdb_id: f.tmdb_id, year: f.year, overview: f.overview || null,
     }
-    if (editId) await update(editId, row)
+    if (editId) { if (!(await update(editId, row))) return }
     else {
       const { error } = await supabase.from('entries').insert(row)
-      if (error) return setErr(error.code === '23505' ? 'Dieser Titel ist schon in deiner Liste.' : error.message)
+      if (error) return setErr(msg(error))
       load()
     }
     setF(EMPTY); setEditId(null); setRes([])
@@ -141,7 +148,7 @@ function Watchlist() {
   async function remove(id) {
     setItems((p) => p.filter((x) => x.id !== id))
     const { error } = await supabase.from('entries').delete().eq('id', id)
-    if (error) { setErr(error.message); load() }
+    if (error) { await load(); setErr(msg(error)) }
   }
 
   const have = (r) => items.some((x) => x.kind === r.kind && (x.tmdb_id === r.tmdb_id || same(x.title, r.title)))
@@ -200,7 +207,7 @@ function Watchlist() {
       })
       if (!fresh.length) return alert('Alles schon vorhanden, nichts importiert.')
       const { error } = await supabase.from('entries').insert(fresh)
-      if (error) setErr(error.message)
+      if (error) setErr(msg(error))
       else { setErr(''); alert(`${fresh.length} Einträge importiert, ${rows.length - fresh.length} übersprungen (schon vorhanden).`); load() }
     } catch { setErr('Die Datei konnte nicht gelesen werden.') }
   }
