@@ -18,7 +18,7 @@ const msg = (e) =>
     : /permission denied/i.test(e.message || '')
       ? 'Dafür fehlt die Berechtigung. Bitte melde dich ab und wieder an.'
       : 'Das hat nicht geklappt: ' + e.message
-const gen = (n) => (/[sßxz]$/i.test(n) ? n + "'" : n + 's')
+const gen = (n) => (/[sßxz]$/i.test(n) ? n + '’' : n + '’s')
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
 
