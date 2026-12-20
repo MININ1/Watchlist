@@ -18,6 +18,7 @@ const msg = (e) =>
     : /permission denied/i.test(e.message || '')
       ? 'Dafür fehlt die Berechtigung. Bitte melde dich ab und wieder an.'
       : 'Das hat nicht geklappt: ' + e.message
+const gen = (n) => (/[sßxz]$/i.test(n) ? n + "'" : n + 's')
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
 
@@ -29,12 +30,13 @@ export default function Page() {
     return () => data.subscription.unsubscribe()
   }, [])
   if (session === undefined) return <main><p className="msg">Lade …</p></main>
-  return session ? <Watchlist /> : <Login />
+  return session ? <Watchlist user={session.user} /> : <Login />
 }
 
 function Login() {
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
+  const [username, setUsername] = useState('')
   const [mode, setMode] = useState('in')
   const [msg, setMsg] = useState('')
 
@@ -43,7 +45,7 @@ function Login() {
     setMsg('')
     const r = mode === 'in'
       ? await supabase.auth.signInWithPassword({ email, password: pw })
-      : await supabase.auth.signUp({ email, password: pw })
+      : await supabase.auth.signUp({ email, password: pw, options: { data: { username: username.trim() } } })
     if (r.error) setMsg(r.error.message)
     else if (mode === 'up' && !r.data.session) setMsg('Fast geschafft: Bestätige die E-Mail, die wir dir geschickt haben, und melde dich dann an.')
   }
@@ -53,6 +55,7 @@ function Login() {
       <h1>🎬 Meine Watchlist</h1>
       <p className="m" style={{ marginBottom: 14 }}>Melde dich an, damit deine Liste auf allen Geräten gleich ist.</p>
       <form onSubmit={submit}>
+        {mode === 'up' && <input placeholder="Benutzername (wird oben angezeigt)" value={username} onChange={(e) => setUsername(e.target.value)} maxLength={30} autoComplete="nickname" />}
         <input type="email" placeholder="E-Mail" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         <input type="password" placeholder="Passwort (mind. 6 Zeichen)" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={6} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} />
         <button className="p" type="submit">{mode === 'in' ? 'Anmelden' : 'Konto erstellen'}</button>
@@ -65,7 +68,8 @@ function Login() {
   )
 }
 
-function Watchlist() {
+function Watchlist({ user }) {
+  const name = (user?.user_metadata?.username || '').trim()
   const [items, setItems] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [err, setErr] = useState('')
@@ -291,7 +295,7 @@ function Watchlist() {
     <main>
       <div className="head">
         <div>
-          <h1>🎬 Meine Watchlist</h1>
+          <h1>🎬 {name ? `${gen(name)} Watchlist` : 'Meine Watchlist'}</h1>
           <div id="count">{open} offen · {items.length - open} gesehen</div>
         </div>
         <button className="menubtn" aria-label="Menü" onClick={() => setMenu(!menu)}>{menu ? '✕' : '⋯'}</button>
@@ -301,6 +305,13 @@ function Watchlist() {
           {items.some((x) => !x.tmdb_id) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster ergänzen ({items.filter((x) => !x.tmdb_id).length})</button>}
           <button onClick={() => { setMenu(false); download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2)) }}>⬇ Export</button>
           <label className="menuitem">⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
+          <button onClick={async () => {
+            setMenu(false)
+            const v = prompt('Dein Benutzername:', name)
+            if (v === null) return
+            const { error } = await supabase.auth.updateUser({ data: { username: v.trim() } })
+            if (error) setErr(msg(error))
+          }}>✏️ Benutzername ändern</button>
           <button onClick={() => supabase.auth.signOut()}>Abmelden</button>
         </div>
       )}
@@ -486,7 +497,7 @@ function Stats({ items }) {
   const cy = new Date().getFullYear()
   const yr = (x) => { const t = x.changed_at || x.added_at; return t ? new Date(t).getFullYear() : null }
   const done = items.filter((x) => x.status === 'done')
-  const years = [...new Set([cy, ...done.map(yr).filter(Boolean)])].sort((a, b) => b - a)
+  const years = [...new Set([cy, ...(new Date().getMonth() === 11 ? [cy + 1] : []), ...done.map(yr).filter(Boolean)])].sort((a, b) => b - a)
   const [y, setY] = useState(String(cy))
   const all = y === 'all'
   const d = all ? done : done.filter((x) => String(yr(x)) === y)
