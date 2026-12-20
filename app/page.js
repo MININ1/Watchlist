@@ -429,13 +429,14 @@ function Watchlist() {
             <div className="chips">
               <span className="chip">{x.kind}</span>
               {(x.genres || []).map((g) => <span key={g} className="chip">{g}</span>)}
-              <select className={'chip chipsel' + (x.platform ? ' pl' : '')} aria-label="Wo gesehen?" value={x.platform || ''}
-                style={x.platform ? { background: COL[x.platform] || '#6b7280' } : undefined}
-                onChange={(e) => setPlatform(x, e.target.value)}>
-                <option value="">{x.platform ? 'Keine Plattform' : '＋ Wo gesehen?'}</option>
-                {uniq([...plOpts, ...(x.platform && !plOpts.includes(x.platform) ? [x.platform] : [])]).map((p) => <option key={p}>{p}</option>)}
-                <option value="__custom">Andere …</option>
-              </select>
+              <span className={'chip chipsel' + (x.platform ? ' pl' : '')} style={x.platform ? { background: COL[x.platform] || '#6b7280' } : undefined}>
+                {x.platform || '＋ Wo gesehen?'}
+                <select aria-label="Wo gesehen?" value={x.platform || ''} onChange={(e) => setPlatform(x, e.target.value)}>
+                  <option value="">{x.platform ? 'Keine Plattform' : '＋ Wo gesehen?'}</option>
+                  {uniq([...plOpts, ...(x.platform && !plOpts.includes(x.platform) ? [x.platform] : [])]).map((p) => <option key={p}>{p}</option>)}
+                  <option value="__custom">Andere …</option>
+                </select>
+              </span>
             </div>
             {x.kind === 'Serie' && (x.season || x.episode) && (
               <div className="ep">{x.season ? `Staffel ${x.season}` : ''}{x.season && x.episode ? ', ' : ''}{x.episode ? `Folge ${x.episode}` : ''}</div>
