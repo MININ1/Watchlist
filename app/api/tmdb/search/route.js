@@ -41,6 +41,7 @@ export async function GET(req) {
       tmdb_id: x.id,
       kind: x.media_type === 'tv' ? 'Serie' : 'Film',
       title: x.title || x.name,
+      original: x.original_title || x.original_name || '',
       year: parseInt((x.release_date || x.first_air_date || '').slice(0, 4)) || null,
       poster_path: x.poster_path || null,
       overview: x.overview || '',
