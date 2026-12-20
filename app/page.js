@@ -104,6 +104,12 @@ function Watchlist({ user }) {
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [load])
 
+  // Tab-Titel mit Benutzername
+  useEffect(() => {
+    document.title = name ? `${gen(name)} Watchlist` : 'Meine Watchlist'
+    return () => { document.title = 'Meine Watchlist' }
+  }, [name])
+
   // TMDB-Suche beim Tippen
   useEffect(() => {
     const t = f.title.trim()
