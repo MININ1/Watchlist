@@ -12,6 +12,7 @@ const fd = (t) => (t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit',
 const img = (p) => (p ? `https://image.tmdb.org/t/p/w185${p}` : null)
 const uniq = (a) => [...new Set(a)].sort((x, y) => x.localeCompare(y, 'de'))
 const match = (v, arr) => v === 'all' || (v === 'none' ? !arr.length : arr.includes(v))
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
 
 export default function Page() {
@@ -113,6 +114,9 @@ function Watchlist() {
 
   async function submit(e) {
     e.preventDefault()
+    setErr('')
+    const dup = items.find((x) => x.id !== editId && x.kind === f.kind && (same(x.title, f.title) || (f.tmdb_id && x.tmdb_id === f.tmdb_id)))
+    if (dup) return setErr(`„${dup.title}“ ist schon in deiner Liste.`)
     const s = f.kind === 'Serie'
     const row = {
       title: f.title.trim(), kind: f.kind, status: f.status, platform: f.platform || null, genres: f.genres,
@@ -122,7 +126,7 @@ function Watchlist() {
     if (editId) await update(editId, row)
     else {
       const { error } = await supabase.from('entries').insert(row)
-      if (error) return setErr(error.message)
+      if (error) return setErr(error.code === '23505' ? 'Dieser Titel ist schon in deiner Liste.' : error.message)
       load()
     }
     setF(EMPTY); setEditId(null); setRes([])
@@ -139,6 +143,8 @@ function Watchlist() {
     const { error } = await supabase.from('entries').delete().eq('id', id)
     if (error) { setErr(error.message); load() }
   }
+
+  const have = (r) => items.some((x) => x.kind === r.kind && (x.tmdb_id === r.tmdb_id || same(x.title, r.title)))
 
   function choose(r) {
     setF({ ...f, title: r.title, kind: r.kind, tmdb_id: r.tmdb_id, poster_path: r.poster_path, year: r.year, overview: r.overview, genres: uniq([...f.genres, ...r.genres]) })
@@ -185,9 +191,17 @@ function Watchlist() {
         added_at: iso(x.added || x.added_at),
         changed_at: iso(x.changed || x.added || x.changed_at),
       }))
-      const { error } = await supabase.from('entries').insert(rows)
+      const seen = new Set(items.map((x) => x.kind + '|' + x.title.trim().toLowerCase()))
+      const fresh = rows.filter((r) => {
+        const k = r.kind + '|' + r.title.trim().toLowerCase()
+        if (seen.has(k)) return false
+        seen.add(k)
+        return true
+      })
+      if (!fresh.length) return alert('Alles schon vorhanden, nichts importiert.')
+      const { error } = await supabase.from('entries').insert(fresh)
       if (error) setErr(error.message)
-      else { setErr(''); alert(rows.length + ' Einträge importiert.'); load() }
+      else { setErr(''); alert(`${fresh.length} Einträge importiert, ${rows.length - fresh.length} übersprungen (schon vorhanden).`); load() }
     } catch { setErr('Die Datei konnte nicht gelesen werden.') }
   }
 
@@ -239,9 +253,9 @@ function Watchlist() {
         {res.length > 0 && (
           <div className="res">
             {res.map((r) => (
-              <button type="button" key={r.kind + r.tmdb_id} onClick={() => choose(r)}>
+              <button type="button" key={r.kind + r.tmdb_id} disabled={have(r)} onClick={() => choose(r)}>
                 {img(r.poster_path) ? <img src={img(r.poster_path)} alt="" /> : <span className="noimg" />}
-                <span><b>{r.title}</b><br /><span className="m">{r.kind}{r.year ? ` · ${r.year}` : ''}</span></span>
+                <span><b>{r.title}</b><br /><span className="m">{r.kind}{r.year ? ` · ${r.year}` : ''}{have(r) ? ' · schon in deiner Liste' : ''}</span></span>
               </button>
             ))}
           </div>
