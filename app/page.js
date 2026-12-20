@@ -122,7 +122,7 @@ function Watchlist() {
   async function submit(e) {
     e.preventDefault()
     setErr('')
-    const dup = items.find((x) => x.id !== editId && x.kind === f.kind && (same(x.title, f.title) || (f.tmdb_id && x.tmdb_id === f.tmdb_id)))
+    const dup = items.find((x) => x.id !== editId && x.kind === f.kind && (x.tmdb_id && f.tmdb_id ? x.tmdb_id === f.tmdb_id : same(x.title, f.title) && (!x.year || !f.year || x.year === f.year)))
     if (dup) return setErr(`„${dup.title}“ ist schon in deiner Liste.`)
     const s = f.kind === 'Serie'
     const row = {
@@ -151,7 +151,7 @@ function Watchlist() {
     if (error) { await load(); setErr(msg(error)) }
   }
 
-  const have = (r) => items.some((x) => x.kind === r.kind && (x.tmdb_id === r.tmdb_id || same(x.title, r.title)))
+  const have = (r) => items.some((x) => x.id !== editId && x.kind === r.kind && x.tmdb_id === r.tmdb_id)
 
   function choose(r) {
     setF({ ...f, title: r.title, kind: r.kind, tmdb_id: r.tmdb_id, poster_path: r.poster_path, year: r.year, overview: r.overview, genres: uniq([...f.genres, ...r.genres]) })
