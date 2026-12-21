@@ -63,3 +63,10 @@ form{background:var(--card);border:1px solid var(--line);border-radius:14px;padd
 .menu{display:grid;gap:8px;border-color:var(--line)}
 .menu button{margin:0;text-align:left}
 .menuitem{border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;background:var(--card)}
+
+:root{color-scheme:light dark}
+select{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:34px;background-repeat:no-repeat;background-position:right 12px center;background-size:14px;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236f6c66' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>")}
+@media (prefers-color-scheme:dark){select{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239a968e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>")}}
+option{background:var(--card);color:var(--text)}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.stat b{text-align:right;margin-left:12px}
