@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
 const PL = ['Netflix', 'Amazon Prime Video', 'Disney+', 'HBO Max', 'Apple TV+', 'Paramount+', 'WOW (Sky)', 'RTL+', 'Joyn', 'YouTube', 'Crunchyroll', 'ORF ON', 'Kino']
@@ -21,6 +21,57 @@ const msg = (e) =>
 const gen = (n) => (/[sßxz]$/i.test(n) ? n + '’' : n + '’s')
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
+
+// Eigene Auswahl, damit das Aufklappmenü in jedem Browser gleich aussieht
+function Sel({ value, onChange, children, style, chip, chipClass = '', chipStyle, 'aria-label': aria }) {
+  const [open, setOpen] = useState(false)
+  const [right, setRight] = useState(false)
+  const ref = useRef(null)
+  const listRef = useRef(null)
+  const opts = Children.toArray(children)
+    .filter((c) => c && c.props)
+    .map((c) => {
+      const label = Children.toArray(c.props.children).join('')
+      return { value: String(c.props.value ?? label), label }
+    })
+  const val = String(value ?? '')
+  const cur = opts.find((o) => o.value === val)
+
+  useEffect(() => {
+    if (!open) return
+    const off = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', off)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', off)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open) { setRight(false); return }
+    if (listRef.current) setRight(listRef.current.getBoundingClientRect().right > window.innerWidth - 8)
+  }, [open])
+
+  return (
+    <div className="dd" ref={ref} style={style}>
+      <button type="button" aria-label={aria} aria-haspopup="listbox" aria-expanded={open}
+        className={chip ? chipClass : 'dd-btn'} style={chip ? chipStyle : undefined} onClick={() => setOpen(!open)}>
+        {chip ?? cur?.label ?? ''}
+      </button>
+      {open && (
+        <div ref={listRef} className="dd-list" role="listbox" style={right ? { left: 'auto', right: 0 } : undefined}>
+          {opts.map((o) => (
+            <button type="button" role="option" key={o.value} aria-selected={o.value === val}
+              className={'dd-opt' + (o.value === val ? ' sel' : '')}
+              onClick={() => { setOpen(false); onChange({ target: { value: o.value } }) }}>{o.label}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function Page() {
   const [session, setSession] = useState(undefined)
@@ -350,9 +401,9 @@ function Watchlist({ user }) {
         <div className="row">
           <input style={{ flex: 2 }} placeholder="Titel suchen oder eintippen" required maxLength={120} value={f.title}
             onChange={(e) => setF({ ...f, title: e.target.value, tmdb_id: null })} />
-          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+          <Sel value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
             <option>Film</option><option>Serie</option>
-          </select>
+          </Sel>
         </div>
         {res.length > 0 && (
           <div className="res">
@@ -373,10 +424,10 @@ function Watchlist({ user }) {
           </div>
         )}
         <div className="row">
-          <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+          <Sel value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
             <option value="todo">Möchte ich sehen</option><option value="done">Schon gesehen</option>
-          </select>
-          <select value={f.platform} onChange={(e) => {
+          </Sel>
+          <Sel value={f.platform} onChange={(e) => {
             let v = e.target.value
             if (v === '__custom') v = (prompt('Eigene Plattform:') || '').trim()
             setF({ ...f, platform: v })
@@ -384,14 +435,14 @@ function Watchlist({ user }) {
             <option value="">Wo gesehen? (optional)</option>
             {uniq([...PL, ...(f.platform && !PL.includes(f.platform) ? [f.platform] : [])]).map((p) => <option key={p}>{p}</option>)}
             <option value="__custom">Andere …</option>
-          </select>
+          </Sel>
         </div>
         <div className="row">
-          <select value="" onChange={(e) => addGenre(e.target.value)}>
+          <Sel value="" onChange={(e) => addGenre(e.target.value)}>
             <option value="">Genre hinzufügen</option>
             {geOpts.filter((g) => !f.genres.includes(g)).map((g) => <option key={g}>{g}</option>)}
             <option value="__custom">Andere …</option>
-          </select>
+          </Sel>
         </div>
         {f.genres.length > 0 && (
           <div className="chips" style={{ marginTop: 0 }}>
@@ -425,23 +476,23 @@ function Watchlist({ user }) {
         {[['all', 'Filme & Serien'], ['Film', 'Filme'], ['Serie', 'Serien']].map(([k, l]) => <button key={k} className={kf === k ? 'on' : ''} onClick={() => setKf(k)}>{l}</button>)}
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
-        <select value={pf} onChange={(e) => setPf(e.target.value)}>
+        <Sel value={pf} onChange={(e) => setPf(e.target.value)}>
           <option value="all">Alle Plattformen</option>{plOpts.map((p) => <option key={p}>{p}</option>)}<option value="none">Ohne Plattform</option>
-        </select>
-        <select value={gf} onChange={(e) => setGf(e.target.value)}>
+        </Sel>
+        <Sel value={gf} onChange={(e) => setGf(e.target.value)}>
           <option value="all">Alle Genres</option>{geOpts.map((g) => <option key={g}>{g}</option>)}<option value="none">Ohne Genre</option>
-        </select>
-        <select value={rf} onChange={(e) => setRf(e.target.value)}>
+        </Sel>
+        <Sel value={rf} onChange={(e) => setRf(e.target.value)}>
           <option value="all">Alle Bewertungen</option>
           {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} ({n})</option>)}
           <option value="none">Ohne Bewertung</option>
-        </select>
-        <select value={so} onChange={(e) => setSo(e.target.value)}>
+        </Sel>
+        <Sel value={so} onChange={(e) => setSo(e.target.value)}>
           <option value="az">Sortierung: A–Z</option>
           <option value="pl">Sortierung: nach Plattform</option>
           <option value="rh">Sortierung: Sterne, beste zuerst</option>
           <option value="rl">Sortierung: Sterne, schlechteste zuerst</option>
-        </select>
+        </Sel>
       </div>
 
       {busy && <div className="box"><b>Poster werden geholt …</b><div className="m">{busy.n} von {busy.total}. Bitte die Seite offen lassen.</div></div>}
@@ -485,14 +536,13 @@ function Watchlist({ user }) {
             <div className="chips">
               <span className="chip">{x.kind}</span>
               {(x.genres || []).map((g) => <span key={g} className="chip">{g}</span>)}
-              <span className={'chip chipsel' + (x.platform ? ' pl' : '')} style={x.platform ? { background: COL[x.platform] || '#6b7280' } : undefined}>
-                {x.platform || '＋ Wo gesehen?'}
-                <select aria-label="Wo gesehen?" value={x.platform || ''} onChange={(e) => setPlatform(x, e.target.value)}>
-                  <option value="">{x.platform ? 'Keine Plattform' : '＋ Wo gesehen?'}</option>
-                  {uniq([...plOpts, ...(x.platform && !plOpts.includes(x.platform) ? [x.platform] : [])]).map((p) => <option key={p}>{p}</option>)}
-                  <option value="__custom">Andere …</option>
-                </select>
-              </span>
+              <Sel aria-label="Wo gesehen?" value={x.platform || ''} onChange={(e) => setPlatform(x, e.target.value)}
+                chip={x.platform || '＋ Wo gesehen?'} chipClass={'chip chipbtn' + (x.platform ? ' pl' : '')}
+                chipStyle={x.platform ? { background: COL[x.platform] || '#6b7280' } : undefined} style={{ display: 'inline-block' }}>
+                <option value="">{x.platform ? 'Keine Plattform' : '＋ Wo gesehen?'}</option>
+                {uniq([...plOpts, ...(x.platform && !plOpts.includes(x.platform) ? [x.platform] : [])]).map((p) => <option key={p}>{p}</option>)}
+                <option value="__custom">Andere …</option>
+              </Sel>
             </div>
             {x.kind === 'Serie' && (x.season || x.episode) && (
               <div className="ep">{x.season ? `Staffel ${x.season}` : ''}{x.season && x.episode ? ', ' : ''}{x.episode ? `Folge ${x.episode}` : ''}</div>
@@ -580,9 +630,9 @@ function Stats({ items }) {
   ]
   return (
     <div className="box">
-      <select style={{ width: '100%', marginBottom: 8 }} value={y} onChange={(e) => setY(e.target.value)}>
+      <Sel style={{ width: '100%', marginBottom: 8 }} value={y} onChange={(e) => setY(e.target.value)}>
         <option value="all">Gesamt</option>{years.map((v) => <option key={v}>{v}</option>)}
-      </select>
+      </Sel>
       {rows.map(([a, b]) => <div className="stat" key={a}><span>{a}</span><b>{b}</b></div>)}
     </div>
   )
