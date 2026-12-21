@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase'
 const PL = ['Netflix', 'Amazon Prime Video', 'Disney+', 'HBO Max', 'Apple TV+', 'Paramount+', 'WOW (Sky)', 'RTL+', 'Joyn', 'YouTube', 'Crunchyroll', 'ORF ON', 'Kino']
 const GE = ['Action', 'Anime', 'Animation', 'Komödie', 'Dokumentarfilm', 'Drama', 'Fantasy', 'Horror', 'Krimi', 'Liebesfilm', 'Science Fiction', 'Thriller']
 const COL = { Netflix: '#e50914', 'Amazon Prime Video': '#0b8fc4', 'Disney+': '#113ccf', 'HBO Max': '#5b2bd6', 'Apple TV+': '#3a3a3c', 'Paramount+': '#0064ff', 'WOW (Sky)': '#b91c1c', 'RTL+': '#1e3a8a', Joyn: '#e24a00', YouTube: '#d00000', Crunchyroll: '#d4600a', 'ORF ON': '#0057b8', Kino: '#92400e' }
-const EMPTY = { title: '', kind: 'Film', status: 'todo', platform: '', genres: [], season: '', episode: '', note: '', poster_path: null, tmdb_id: null, year: null, overview: '' }
+const EMPTY = { title: '', kind: 'Film', status: 'todo', platform: '', genres: [], season: '', episode: '', note: '', poster_path: null, tmdb_id: null, year: null, overview: '', runtime: null, season_episodes: null }
 
 const fd = (t) => (t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
 const img = (p) => (p ? `https://image.tmdb.org/t/p/w185${p}` : null)
@@ -141,7 +141,7 @@ function Watchlist({ user }) {
     const row = {
       title: f.title.trim(), kind: f.kind, status: f.status, platform: f.platform || null, genres: f.genres,
       season: s ? num(f.season) : null, episode: s ? num(f.episode) : null, note: f.note.trim() || null,
-      poster_path: f.poster_path, tmdb_id: f.tmdb_id, year: f.year, overview: f.overview || null,
+      poster_path: f.poster_path, tmdb_id: f.tmdb_id, year: f.year, overview: f.overview || null, runtime: f.runtime ?? null, season_episodes: f.season_episodes ?? null,
     }
     if (editId) { if (!(await update(editId, row))) return }
     else {
@@ -177,6 +177,10 @@ function Watchlist({ user }) {
   function choose(r) {
     setF({ ...f, title: r.title, kind: r.kind, tmdb_id: r.tmdb_id, poster_path: r.poster_path, year: r.year, overview: r.overview, genres: uniq([...f.genres, ...r.genres]) })
     setRes([])
+    fetch(`/api/tmdb/details?kind=${r.kind}&id=${r.tmdb_id}`)
+      .then((x) => x.json())
+      .then((d) => { if (d.runtime != null) setF((p) => ({ ...p, runtime: d.runtime, season_episodes: d.season_episodes })) })
+      .catch(() => {})
   }
 
   function addGenre(v) {
@@ -235,9 +239,9 @@ function Watchlist({ user }) {
   }
 
   async function enrich() {
-    const todo = items.filter((x) => !x.tmdb_id)
+    const todo = items.filter((x) => !x.tmdb_id || x.runtime == null)
     if (!todo.length) return alert('Alle Einträge haben schon Daten aus TMDB.')
-    if (!confirm(`Für ${todo.length} Einträge in TMDB suchen und Poster, Jahr und Genres ergänzen? Titel, Notizen und Status bleiben unverändert.`)) return
+    if (!confirm(`Für ${todo.length} Einträge in TMDB nachsehen und Poster, Jahr, Genres und Laufzeiten ergänzen? Titel, Notizen und Status bleiben unverändert.`)) return
     const norm = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
     const miss = []
     let ok = 0
@@ -246,12 +250,20 @@ function Watchlist({ user }) {
     setBusy({ n: 0, total: todo.length })
     async function one(x) {
       try {
-        const r = await fetch('/api/tmdb/search?q=' + encodeURIComponent(x.title))
-        const j = await r.json()
-        const n = norm(x.title)
-        const m = (j.results || []).find((c) => c.kind === x.kind && (norm(c.title) === n || norm(c.original) === n))
-        if (!m) { miss.push(x.title); return }
-        const patch = { tmdb_id: m.tmdb_id, poster_path: m.poster_path, year: m.year, overview: m.overview || null, genres: uniq([...(x.genres || []), ...m.genres]) }
+        let patch = {}
+        let id = x.tmdb_id
+        if (!id) {
+          const r = await fetch('/api/tmdb/search?q=' + encodeURIComponent(x.title))
+          const j = await r.json()
+          const n = norm(x.title)
+          const m = (j.results || []).find((c) => c.kind === x.kind && (norm(c.title) === n || norm(c.original) === n))
+          if (!m) { miss.push(x.title); return }
+          id = m.tmdb_id
+          patch = { tmdb_id: m.tmdb_id, poster_path: m.poster_path, year: m.year, overview: m.overview || null, genres: uniq([...(x.genres || []), ...m.genres]) }
+        }
+        const dr = await fetch(`/api/tmdb/details?kind=${x.kind}&id=${id}`)
+        const d = await dr.json()
+        if (d.runtime != null) { patch.runtime = d.runtime; patch.season_episodes = d.season_episodes }
         const { error } = await supabase.from('entries').update(patch).eq('id', x.id)
         if (error) miss.push(x.title)
         else ok++
@@ -308,7 +320,7 @@ function Watchlist({ user }) {
       </div>
       {menu && (
         <div className="box menu">
-          {items.some((x) => !x.tmdb_id) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster ergänzen ({items.filter((x) => !x.tmdb_id).length})</button>}
+          {items.some((x) => !x.tmdb_id || x.runtime == null) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster & Laufzeiten ergänzen ({items.filter((x) => !x.tmdb_id || x.runtime == null).length})</button>}
           <button onClick={() => { setMenu(false); download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2)) }}>⬇ Export</button>
           <label className="menuitem">⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
           <button onClick={async () => {
@@ -345,7 +357,7 @@ function Watchlist({ user }) {
           <div className="sel">
             {img(f.poster_path) && <img src={img(f.poster_path)} alt="" />}
             <span className="m">Aus TMDB übernommen{f.year ? ` (${f.year})` : ''}.{' '}
-              <button type="button" className="link" onClick={() => setF({ ...f, tmdb_id: null, poster_path: null, year: null, overview: '' })}>Entfernen</button>
+              <button type="button" className="link" onClick={() => setF({ ...f, tmdb_id: null, poster_path: null, year: null, overview: '', runtime: null, season_episodes: null })}>Entfernen</button>
             </span>
           </div>
         )}
@@ -517,12 +529,42 @@ function Stats({ items }) {
   const rated = d.filter((x) => x.rating)
   const avg = rated.length ? (rated.reduce((s, x) => s + x.rating, 0) / rated.length).toFixed(1).replace('.', ',') + ' ★' : '–'
   const added = all ? items.length : items.filter((x) => String(new Date(x.added_at).getFullYear()) === y).length
+  const inYear = (x) => all || String(yr(x)) === y
+  const minutes = (x) => {
+    if (x.kind === 'Film') return x.runtime
+    const se = x.season_episodes || []
+    const s = x.season || 0
+    const e = x.episode || 0
+    const total = se.reduce((a, b) => a + b, 0)
+    let eps = 0
+    if (s || e) eps = se.slice(0, Math.max(s - 1, 0)).reduce((a, b) => a + b, 0) + e
+    else if (x.status === 'done') eps = total
+    if (total) eps = Math.min(eps, total)
+    return eps * x.runtime
+  }
+  let filmMin = 0
+  let serieMin = 0
+  let missing = 0
+  items.forEach((x) => {
+    if (!inYear(x)) return
+    if (x.kind === 'Film' && x.status !== 'done') return
+    if (x.kind === 'Serie' && x.status !== 'done' && !x.season && !x.episode) return
+    if (!x.runtime) { missing++; return }
+    if (x.kind === 'Film') filmMin += minutes(x)
+    else serieMin += minutes(x)
+  })
+  const hrs = (m) => `${Math.round(m / 60)} Std.`
+  const hoursRows = [
+    ['Stunden geschaut', `${hrs(filmMin + serieMin)} (Filme ${hrs(filmMin)}, Serien ${hrs(serieMin)})`],
+    ...(missing ? [['Noch ohne Laufzeit', missing]] : []),
+  ]
   const rows = [
     ['Geschaut', `${d.length} (${films} Filme, ${d.length - films} Serien)`],
     ['Meistgenutzte Plattform', top((x) => (x.platform ? [x.platform] : []))],
     ['Lieblingsgenre', top((x) => x.genres || [])],
     ['Ø Bewertung', avg],
     ['Neu hinzugefügt', added],
+    ...hoursRows,
   ]
   return (
     <div className="box">
