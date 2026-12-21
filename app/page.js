@@ -244,6 +244,7 @@ function Watchlist({ user }) {
     if (!confirm(`Für ${todo.length} Einträge in TMDB nachsehen und Poster, Jahr, Genres und Laufzeiten ergänzen? Titel, Notizen und Status bleiben unverändert.`)) return
     const norm = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
     const miss = []
+    const errs = new Set()
     let ok = 0
     let idx = 0
     setReport(null)
@@ -255,17 +256,27 @@ function Watchlist({ user }) {
         if (!id) {
           const r = await fetch('/api/tmdb/search?q=' + encodeURIComponent(x.title))
           const j = await r.json()
+          if (!j.results) errs.add('TMDB-Suche: ' + (j.error || 'keine Antwort') + ' (TMDB_API_KEY in Vercel prüfen)')
           const n = norm(x.title)
           const m = (j.results || []).find((c) => c.kind === x.kind && (norm(c.title) === n || norm(c.original) === n))
           if (!m) { miss.push(x.title); return }
           id = m.tmdb_id
           patch = { tmdb_id: m.tmdb_id, poster_path: m.poster_path, year: m.year, overview: m.overview || null, genres: uniq([...(x.genres || []), ...m.genres]) }
         }
-        const dr = await fetch(`/api/tmdb/details?kind=${x.kind}&id=${id}`)
-        const d = await dr.json()
+        let d = {}
+        try {
+          const dr = await fetch(`/api/tmdb/details?kind=${x.kind}&id=${id}`)
+          d = await dr.json()
+          if (!dr.ok) errs.add('Laufzeiten: ' + (d.error || dr.status))
+        } catch { errs.add('Laufzeiten konnten nicht geladen werden (fehlt die Datei app/api/tmdb/details/route.js?)') }
         if (d.runtime != null) { patch.runtime = d.runtime; patch.season_episodes = d.season_episodes }
-        const { error } = await supabase.from('entries').update(patch).eq('id', x.id)
-        if (error) miss.push(x.title)
+        let { error } = await supabase.from('entries').update(patch).eq('id', x.id)
+        if (error && /runtime|season_episodes/.test(error.message)) {
+          errs.add('In Supabase fehlen die Spalten für die Laufzeiten. Bitte den SQL-Befehl „alter table …“ ausführen.')
+          const { runtime, season_episodes, ...rest } = patch
+          if (Object.keys(rest).length) ({ error } = await supabase.from('entries').update(rest).eq('id', x.id))
+        }
+        if (error) { errs.add(error.message); miss.push(x.title) }
         else ok++
       } catch { miss.push(x.title) }
       setBusy((b) => (b ? { ...b, n: b.n + 1 } : b))
@@ -275,7 +286,7 @@ function Watchlist({ user }) {
     }))
     await load()
     setBusy(null)
-    setReport({ ok, miss: miss.sort((a, b) => a.localeCompare(b, 'de')) })
+    setReport({ ok, errs: [...errs], miss: miss.sort((a, b) => a.localeCompare(b, 'de')) })
   }
 
   const plOpts = useMemo(() => uniq([...PL, ...items.map((x) => x.platform).filter(Boolean)]), [items])
@@ -437,7 +448,8 @@ function Watchlist({ user }) {
       {report && (
         <div className="box">
           <b>{report.ok} Einträge ergänzt.</b>
-          {report.miss.length > 0 && <div className="m">Nicht eindeutig gefunden ({report.miss.length}), die kannst du über „Bearbeiten“ und die Suche selbst zuordnen: {report.miss.join(', ')}</div>}
+          {report.errs.length > 0 && <div className="err">Probleme: {report.errs.join(' · ')}</div>}
+          {report.miss.length > 0 && <div className="m">Nicht ergänzt ({report.miss.length}): {report.miss.join(', ')}</div>}
           <button onClick={() => setReport(null)}>Schließen</button>
         </div>
       )}
