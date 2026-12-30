@@ -30,6 +30,61 @@ const provLink = (p, x) => {
   if (n.includes('joyn')) return `https://www.joyn.de/suche?q=${q}`
   return x.watch_link || `https://www.themoviedb.org/${x.kind === 'Serie' ? 'tv' : 'movie'}/${x.tmdb_id}/watch`
 }
+// --- Netflix-Verlauf (CSV) einlesen ---
+function parseCsv(text) {
+  text = text.replace(/^\uFEFF/, '')
+  const first = text.split(/\r?\n/, 1)[0]
+  const d = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ','
+  const rows = []
+  let row = []
+  let f = ''
+  let q = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++ } else q = false }
+      else f += c
+    } else if (c === '"') q = true
+    else if (c === d) { row.push(f); f = '' }
+    else if (c === '\n') { row.push(f); rows.push(row); row = []; f = '' }
+    else if (c !== '\r') f += c
+  }
+  if (f || row.length) { row.push(f); rows.push(row) }
+  return rows
+}
+
+function parseWhen(v) {
+  v = (v || '').trim()
+  if (!v) return null
+  let d = null
+  let m
+  if (/^\d{4}-\d{2}-\d{2}/.test(v)) d = new Date(v.replace(' ', 'T') + (/[zZ+]/.test(v) || v.length <= 10 ? '' : 'Z'))
+  else if ((m = v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) d = new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1])
+  else if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))) {
+    let a = +m[1]
+    let b = +m[2]
+    if (a > 12) [a, b] = [b, a]
+    d = new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], a - 1, b)
+  }
+  return d && !isNaN(d) ? d : null
+}
+
+function parseNetflixTitle(t) {
+  const parts = t.split(': ').map((x) => x.trim())
+  const seasonRe = /^(Season|Staffel|Saison|Temporada|Stagione|Seizoen)\s*(\d+)/i
+  const epRe = /^(Episode|Folge|Kapitel|Chapter|Épisode|Capítulo|Aflevering|Teil)\s*(\d+)/i
+  const limRe = /^(Limited Series|Miniserie|Mini-Serie|Collection|Sammlung|Limitierte Serie)$/i
+  for (let i = 1; i < parts.length; i++) {
+    const sm = parts[i].match(seasonRe)
+    if (sm || limRe.test(parts[i])) {
+      const em = parts.slice(i + 1).map((r) => r.match(epRe)).find(Boolean)
+      return { kind: 'Serie', name: parts.slice(0, i).join(': '), season: sm ? +sm[2] : 1, episode: em ? +em[2] : null }
+    }
+    if (i === 1 && epRe.test(parts[i])) return { kind: 'Serie', name: parts[0], season: 1, episode: +parts[i].match(epRe)[2] }
+  }
+  return { kind: 'Film', name: t.trim() }
+}
+
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
 
@@ -361,6 +416,75 @@ function Watchlist({ user }) {
     setReport({ ok, errs: [...errs], miss: miss.sort((a, b) => a.localeCompare(b, 'de')) })
   }
 
+  async function importNetflix(e) {
+    const file = e.target.files[0]
+    e.target.value = ''
+    setMenu(false)
+    if (!file) return
+    try {
+      const rows = parseCsv(await file.text()).filter((r) => r.some((c) => c.trim()))
+      const head = rows[0].map((h) => h.trim().toLowerCase())
+      const col = (...n) => head.findIndex((h) => n.includes(h))
+      const iT = col('title', 'titel')
+      const iD = col('start time', 'date', 'datum')
+      const iDur = col('duration', 'dauer')
+      const iSup = col('supplemental video type')
+      const iP = col('profile name', 'profilname')
+      if (iT < 0) return setErr('In der Datei wurde keine Spalte „Title“ gefunden. Ist das die Netflix-Verlaufsdatei?')
+      let data = rows.slice(1)
+      if (iP >= 0) {
+        const names = [...new Set(data.map((r) => r[iP]).filter(Boolean))]
+        if (names.length > 1) {
+          const pick = prompt('Welches Profil soll importiert werden?\n' + names.join(', ') + '\n\nLeer lassen = alle Profile', names[0])
+          if (pick === null) return
+          if (pick.trim()) data = data.filter((r) => r[iP] === pick.trim())
+        }
+      }
+      const groups = new Map()
+      for (const r of data) {
+        const title = (r[iT] || '').trim()
+        if (!title || (iSup >= 0 && (r[iSup] || '').trim()) || /\((Teaser|Trailer|Hook|Preview|Recap)\b/i.test(title)) continue
+        if (iDur >= 0) {
+          const m = (r[iDur] || '').match(/^(\d+):(\d+):(\d+)/)
+          if (m && +m[1] * 60 + +m[2] < 5) continue
+        }
+        const p = parseNetflixTitle(title)
+        const key = p.kind + '|' + p.name.toLowerCase()
+        const when = (iD >= 0 && parseWhen(r[iD])) || new Date()
+        let g = groups.get(key)
+        if (!g) { g = { kind: p.kind, name: p.name, first: when, last: when, season: 0, episode: 0 }; groups.set(key, g) }
+        if (when < g.first) g.first = when
+        if (when > g.last) g.last = when
+        if (p.kind === 'Serie' && (p.season > g.season || (p.season === g.season && (p.episode || 0) > g.episode))) {
+          g.season = p.season
+          g.episode = p.episode || 0
+        }
+      }
+      const seen = new Set(items.map((x) => x.kind + '|' + x.title.trim().toLowerCase()))
+      const fresh = []
+      let skipped = 0
+      for (const g of groups.values()) {
+        if (seen.has(g.kind + '|' + g.name.toLowerCase())) { skipped++; continue }
+        const serie = g.kind === 'Serie'
+        fresh.push({
+          title: g.name, kind: g.kind, status: serie ? 'todo' : 'done', platform: 'Netflix', genres: [],
+          season: serie && g.season ? g.season : null, episode: serie && g.episode ? g.episode : null,
+          note: serie ? 'Aus Netflix-Verlauf' : null, added_at: g.first.toISOString(), changed_at: g.last.toISOString(),
+        })
+      }
+      const films = fresh.filter((x) => x.kind === 'Film').length
+      if (!fresh.length) return alert(`Nichts Neues gefunden (${skipped} Titel sind schon in deiner Liste).`)
+      if (!confirm(`${films} Filme und ${fresh.length - films} Serien aus dem Netflix-Verlauf gefunden (${skipped} schon vorhanden). Importieren?`)) return
+      for (let i = 0; i < fresh.length; i += 200) {
+        const { error } = await supabase.from('entries').insert(fresh.slice(i, i + 200))
+        if (error) return setErr(msg(error))
+      }
+      setErr('')
+      await load()
+      alert(`${fresh.length} Einträge importiert. Tipp: Im Menü „Poster, Laufzeiten & Streaming ergänzen“ holt die Poster dazu. Serien stehen auf „Möchte ich sehen“ mit der zuletzt gesehenen Staffel, markiere fertig geschaute mit einem Tipp auf den Status.`)
+    } catch { setErr('Die Datei konnte nicht gelesen werden.') }
+  }
+
   async function refreshProviders() {
     const todo = items.filter((x) => x.tmdb_id)
     if (!todo.length) return alert('Noch keine Einträge mit TMDB-Daten.')
@@ -432,6 +556,7 @@ function Watchlist({ user }) {
       {menu && (
         <div className="box menu">
           {items.some((x) => !x.tmdb_id || x.runtime == null || x.providers == null) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster, Laufzeiten & Streaming ergänzen ({items.filter((x) => !x.tmdb_id || x.runtime == null || x.providers == null).length})</button>}
+          <label className="menuitem">📺 Netflix-Verlauf importieren (CSV)<input type="file" accept=".csv,text/csv" hidden onChange={importNetflix} /></label>
           <button disabled={!!busy} onClick={() => { setMenu(false); refreshProviders() }}>🔄 Streaming-Verfügbarkeit aktualisieren</button>
           <button onClick={() => { setMenu(false); download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2)) }}>⬇ Export</button>
           <label className="menuitem">⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
