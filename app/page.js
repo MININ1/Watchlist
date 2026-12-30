@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase'
 const PL = ['Netflix', 'Amazon Prime Video', 'Disney+', 'HBO Max', 'Apple TV+', 'Paramount+', 'WOW (Sky)', 'RTL+', 'Joyn', 'YouTube', 'Crunchyroll', 'ORF ON', 'Kino']
 const GE = ['Action', 'Anime', 'Animation', 'Komödie', 'Dokumentarfilm', 'Drama', 'Fantasy', 'Horror', 'Krimi', 'Liebesfilm', 'Science Fiction', 'Thriller']
 const COL = { Netflix: '#e50914', 'Amazon Prime Video': '#0b8fc4', 'Disney+': '#113ccf', 'HBO Max': '#5b2bd6', 'Apple TV+': '#3a3a3c', 'Paramount+': '#0064ff', 'WOW (Sky)': '#b91c1c', 'RTL+': '#1e3a8a', Joyn: '#e24a00', YouTube: '#d00000', Crunchyroll: '#d4600a', 'ORF ON': '#0057b8', Kino: '#92400e' }
-const EMPTY = { title: '', kind: 'Film', status: 'todo', platform: '', genres: [], season: '', episode: '', note: '', poster_path: null, tmdb_id: null, year: null, overview: '', runtime: null, season_episodes: null }
+const EMPTY = { title: '', kind: 'Film', status: 'todo', platform: '', genres: [], season: '', episode: '', note: '', poster_path: null, tmdb_id: null, year: null, overview: '', runtime: null, season_episodes: null, providers: null, watch_link: null }
 
 const fd = (t) => (t ? new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
 const img = (p) => (p ? `https://image.tmdb.org/t/p/w185${p}` : null)
@@ -19,6 +19,17 @@ const msg = (e) =>
       ? 'Dafür fehlt die Berechtigung. Bitte melde dich ab und wieder an.'
       : 'Das hat nicht geklappt: ' + e.message
 const gen = (n) => (/[sßxz]$/i.test(n) ? n + '’' : n + '’s')
+const provLink = (p, x) => {
+  const q = encodeURIComponent(x.title)
+  const n = (p.name || '').toLowerCase()
+  if (n.includes('netflix')) return `https://www.netflix.com/search?q=${q}`
+  if (n.includes('amazon')) return `https://www.amazon.de/s?k=${q}&i=instant-video`
+  if (n.includes('youtube')) return `https://www.youtube.com/results?search_query=${q}`
+  if (n.includes('apple tv')) return `https://tv.apple.com/search?term=${q}`
+  if (n.includes('crunchyroll')) return `https://www.crunchyroll.com/search?q=${q}`
+  if (n.includes('joyn')) return `https://www.joyn.de/suche?q=${q}`
+  return x.watch_link || `https://www.themoviedb.org/${x.kind === 'Serie' ? 'tv' : 'movie'}/${x.tmdb_id}/watch`
+}
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase()
 const num = (v) => (v === '' || v == null ? null : parseInt(v) || null)
 
@@ -192,7 +203,7 @@ function Watchlist({ user }) {
     const row = {
       title: f.title.trim(), kind: f.kind, status: f.status, platform: f.platform || null, genres: f.genres,
       season: s ? num(f.season) : null, episode: s ? num(f.episode) : null, note: f.note.trim() || null,
-      poster_path: f.poster_path, tmdb_id: f.tmdb_id, year: f.year, overview: f.overview || null, runtime: f.runtime ?? null, season_episodes: f.season_episodes ?? null,
+      poster_path: f.poster_path, tmdb_id: f.tmdb_id, year: f.year, overview: f.overview || null, runtime: f.runtime ?? null, season_episodes: f.season_episodes ?? null, providers: f.providers ?? null, watch_link: f.watch_link ?? null,
     }
     if (editId) { if (!(await update(editId, row))) return }
     else {
@@ -231,6 +242,10 @@ function Watchlist({ user }) {
     fetch(`/api/tmdb/details?kind=${r.kind}&id=${r.tmdb_id}`)
       .then((x) => x.json())
       .then((d) => { if (d.runtime != null) setF((p) => ({ ...p, runtime: d.runtime, season_episodes: d.season_episodes })) })
+      .catch(() => {})
+    fetch(`/api/tmdb/providers?kind=${r.kind}&id=${r.tmdb_id}`)
+      .then((x) => x.json())
+      .then((d) => { if (d.providers) setF((p) => ({ ...p, providers: d.providers, watch_link: d.link })) })
       .catch(() => {})
   }
 
@@ -290,7 +305,7 @@ function Watchlist({ user }) {
   }
 
   async function enrich() {
-    const todo = items.filter((x) => !x.tmdb_id || x.runtime == null)
+    const todo = items.filter((x) => !x.tmdb_id || x.runtime == null || x.providers == null)
     if (!todo.length) return alert('Alle Einträge haben schon Daten aus TMDB.')
     if (!confirm(`Für ${todo.length} Einträge in TMDB nachsehen und Poster, Jahr, Genres und Laufzeiten ergänzen? Titel, Notizen und Status bleiben unverändert.`)) return
     const norm = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
@@ -321,10 +336,16 @@ function Watchlist({ user }) {
           if (!dr.ok) errs.add('Laufzeiten: ' + (d.error || dr.status))
         } catch { errs.add('Laufzeiten konnten nicht geladen werden (fehlt die Datei app/api/tmdb/details/route.js?)') }
         if (d.runtime != null) { patch.runtime = d.runtime; patch.season_episodes = d.season_episodes }
+        try {
+          const pr = await fetch(`/api/tmdb/providers?kind=${x.kind}&id=${id}`)
+          const pd = await pr.json()
+          if (pd.providers) { patch.providers = pd.providers; patch.watch_link = pd.link }
+          else errs.add('Verfügbarkeit: ' + (pd.error || pr.status))
+        } catch { errs.add('Verfügbarkeit konnte nicht geladen werden (fehlt app/api/tmdb/providers/route.js?)') }
         let { error } = await supabase.from('entries').update(patch).eq('id', x.id)
-        if (error && /runtime|season_episodes/.test(error.message)) {
+        if (error && /runtime|season_episodes|providers|watch_link/.test(error.message)) {
           errs.add('In Supabase fehlen die Spalten für die Laufzeiten. Bitte den SQL-Befehl „alter table …“ ausführen.')
-          const { runtime, season_episodes, ...rest } = patch
+          const { runtime, season_episodes, providers, watch_link, ...rest } = patch
           if (Object.keys(rest).length) ({ error } = await supabase.from('entries').update(rest).eq('id', x.id))
         }
         if (error) { errs.add(error.message); miss.push(x.title) }
@@ -338,6 +359,34 @@ function Watchlist({ user }) {
     await load()
     setBusy(null)
     setReport({ ok, errs: [...errs], miss: miss.sort((a, b) => a.localeCompare(b, 'de')) })
+  }
+
+  async function refreshProviders() {
+    const todo = items.filter((x) => x.tmdb_id)
+    if (!todo.length) return alert('Noch keine Einträge mit TMDB-Daten.')
+    if (!confirm(`Streaming-Verfügbarkeit für ${todo.length} Einträge neu abfragen?`)) return
+    const errs = new Set()
+    let ok = 0
+    let idx = 0
+    setReport(null)
+    setBusy({ n: 0, total: todo.length })
+    async function one(x) {
+      try {
+        const r = await fetch(`/api/tmdb/providers?kind=${x.kind}&id=${x.tmdb_id}`)
+        const d = await r.json()
+        if (!r.ok) { errs.add('Verfügbarkeit: ' + (d.error || r.status)); return }
+        const { error } = await supabase.from('entries').update({ providers: d.providers, watch_link: d.link }).eq('id', x.id)
+        if (error) errs.add(error.message)
+        else ok++
+      } catch { errs.add('Verfügbarkeit konnte nicht geladen werden (fehlt app/api/tmdb/providers/route.js?)') }
+      setBusy((b) => (b ? { ...b, n: b.n + 1 } : b))
+    }
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (idx < todo.length) await one(todo[idx++])
+    }))
+    await load()
+    setBusy(null)
+    setReport({ ok, errs: [...errs], miss: [] })
   }
 
   const plOpts = useMemo(() => uniq([...PL, ...items.map((x) => x.platform).filter(Boolean)]), [items])
@@ -382,7 +431,8 @@ function Watchlist({ user }) {
       </div>
       {menu && (
         <div className="box menu">
-          {items.some((x) => !x.tmdb_id || x.runtime == null) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster & Laufzeiten ergänzen ({items.filter((x) => !x.tmdb_id || x.runtime == null).length})</button>}
+          {items.some((x) => !x.tmdb_id || x.runtime == null || x.providers == null) && <button disabled={!!busy} onClick={() => { setMenu(false); enrich() }}>🖼 Poster, Laufzeiten & Streaming ergänzen ({items.filter((x) => !x.tmdb_id || x.runtime == null || x.providers == null).length})</button>}
+          <button disabled={!!busy} onClick={() => { setMenu(false); refreshProviders() }}>🔄 Streaming-Verfügbarkeit aktualisieren</button>
           <button onClick={() => { setMenu(false); download('watchlist-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(items, null, 2)) }}>⬇ Export</button>
           <label className="menuitem">⬆ Import<input type="file" accept="application/json,.json" hidden onChange={importFile} /></label>
           <button onClick={async () => {
@@ -393,6 +443,7 @@ function Watchlist({ user }) {
             if (error) setErr(msg(error))
           }}>✏️ Benutzername ändern</button>
           <button onClick={() => supabase.auth.signOut()}>Abmelden</button>
+          <div className="m">Poster und Daten von TMDB, Streaming-Verfügbarkeit von JustWatch.</div>
         </div>
       )}
       {err && <div className="err">{err}</div>}
@@ -419,7 +470,7 @@ function Watchlist({ user }) {
           <div className="sel">
             {img(f.poster_path) && <img src={img(f.poster_path)} alt="" />}
             <span className="m">Aus TMDB übernommen{f.year ? ` (${f.year})` : ''}.{' '}
-              <button type="button" className="link" onClick={() => setF({ ...f, tmdb_id: null, poster_path: null, year: null, overview: '', runtime: null, season_episodes: null })}>Entfernen</button>
+              <button type="button" className="link" onClick={() => setF({ ...f, tmdb_id: null, poster_path: null, year: null, overview: '', runtime: null, season_episodes: null, providers: null, watch_link: null })}>Entfernen</button>
             </span>
           </div>
         )}
@@ -495,7 +546,7 @@ function Watchlist({ user }) {
         </Sel>
       </div>
 
-      {busy && <div className="box"><b>Poster werden geholt …</b><div className="m">{busy.n} von {busy.total}. Bitte die Seite offen lassen.</div></div>}
+      {busy && <div className="box"><b>Daten werden geholt …</b><div className="m">{busy.n} von {busy.total}. Bitte die Seite offen lassen.</div></div>}
       {report && (
         <div className="box">
           <b>{report.ok} Einträge ergänzt.</b>
@@ -551,6 +602,16 @@ function Watchlist({ user }) {
               <div className="stars">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button key={n} title={`${n} von 5`} onClick={() => update(x.id, { rating: x.rating === n ? null : n }, true)}>{(x.rating || 0) >= n ? '★' : '☆'}</button>
+                ))}
+              </div>
+            )}
+            {x.providers?.length > 0 && (
+              <div className="prov">
+                <span className="m">Streamt auf:</span>
+                {x.providers.map((p) => (
+                  <a key={p.id} href={provLink(p, x)} target="_blank" rel="noopener noreferrer" title={`${p.name} öffnen`}>
+                    <img src={`https://image.tmdb.org/t/p/w92${p.logo}`} alt={p.name} loading="lazy" />
+                  </a>
                 ))}
               </div>
             )}
