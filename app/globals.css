@@ -82,3 +82,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px soli
 .chipbtn{cursor:pointer;font:inherit;font-size:12px;line-height:1.4;padding:2px 9px;border-radius:99px;background:none;border:1px dashed var(--muted);color:var(--muted)}
 .chip.pl.chipbtn{border:1px solid transparent;color:#fff}
 .chipbtn+.dd-list,.dd:has(.chipbtn) .dd-list{min-width:200px}
+
+.prov{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.prov .m{margin:0}
+.prov img{width:30px;height:30px;border-radius:8px;display:block}
