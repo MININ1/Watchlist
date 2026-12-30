@@ -465,6 +465,42 @@ function Watchlist({ user }) {
           g.episode = p.episode || 0
         }
       }
+      // Serien, bei denen Netflix keine Staffel nennt ("Daybreak: Folgentitel"), sonst würden sie als Filme landen
+      const byPrefix = new Map()
+      for (const [key, g] of groups) {
+        if (g.kind !== 'Film') continue
+        const i = g.name.indexOf(': ')
+        if (i < 1) continue
+        const pre = g.name.slice(0, i).trim()
+        const pk = pre.toLowerCase()
+        if (!byPrefix.has(pk)) byPrefix.set(pk, { pre, keys: [] })
+        byPrefix.get(pk).keys.push(key)
+      }
+      const knownSeries = new Set([
+        ...items.filter((x) => x.kind === 'Serie').map((x) => x.title.toLowerCase()),
+        ...[...groups.values()].filter((g) => g.kind === 'Serie').map((g) => g.name.toLowerCase()),
+      ])
+      const cands = [...byPrefix.entries()].filter(([pk, b]) => b.keys.length >= 3 || knownSeries.has(pk))
+      if (cands.length) {
+        const list = cands.map(([, b]) => `${b.pre} (${b.keys.length} Titel)`).join(', ')
+        const ex = prompt('Diese Titel sehen aus wie Folgen von Serien und werden als Serie importiert:\n' + list + '\n\nFalls etwas davon KEINE Serie ist, trag den Namen hier ein (mehrere mit Komma). Sonst leer lassen und OK drücken.', '')
+        if (ex === null) return
+        const excl = ex.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+        for (const [pk, b] of cands) {
+          if (excl.includes(pk)) continue
+          const sk = 'Serie|' + pk
+          let sg = groups.get(sk)
+          const isNew = !sg
+          if (!sg) { sg = { kind: 'Serie', name: b.pre, first: new Date(8.64e15), last: new Date(-8.64e15), season: 0, episode: 0 }; groups.set(sk, sg) }
+          for (const k of b.keys) {
+            const f = groups.get(k)
+            if (f.first < sg.first) sg.first = f.first
+            if (f.last > sg.last) sg.last = f.last
+            groups.delete(k)
+          }
+          if (isNew || !sg.season) { sg.season = 1; sg.episode = b.keys.length }
+        }
+      }
       const nk = (k, t) => k + '|' + t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
       const seen = new Set(items.map((x) => nk(x.kind, x.title)))
       const fresh = []
