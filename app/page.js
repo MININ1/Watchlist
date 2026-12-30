@@ -425,7 +425,8 @@ function Watchlist({ user }) {
       const rows = parseCsv(await file.text()).filter((r) => r.some((c) => c.trim()))
       const head = rows[0].map((h) => h.trim().toLowerCase())
       const col = (...n) => head.findIndex((h) => n.includes(h))
-      const iT = col('title', 'titel')
+      let iT = col('title', 'titel')
+      if (iT < 0 && /^(title|titel)\b/.test(head[0] || '')) iT = 0
       const iD = col('start time', 'date', 'datum')
       const iDur = col('duration', 'dauer')
       const iSup = col('supplemental video type')
@@ -442,7 +443,11 @@ function Watchlist({ user }) {
       }
       const groups = new Map()
       for (const r of data) {
-        const title = (r[iT] || '').trim()
+        let title = (r[iT] || '').trim()
+        let dateStr = iD >= 0 ? r[iD] : ''
+        // Manche Netflix-Dateien packen Titel und Datum in eine Spalte: Titel,"12/21/25"
+        const mm = title.match(/^(.*?),\s*"?(\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4})"?\s*$/)
+        if (mm && !parseWhen(dateStr)) { title = mm[1].trim().replace(/^"|"$/g, ''); dateStr = mm[2] }
         if (!title || (iSup >= 0 && (r[iSup] || '').trim()) || /\((Teaser|Trailer|Hook|Preview|Recap)\b/i.test(title)) continue
         if (iDur >= 0) {
           const m = (r[iDur] || '').match(/^(\d+):(\d+):(\d+)/)
@@ -450,7 +455,7 @@ function Watchlist({ user }) {
         }
         const p = parseNetflixTitle(title)
         const key = p.kind + '|' + p.name.toLowerCase()
-        const when = (iD >= 0 && parseWhen(r[iD])) || new Date()
+        const when = parseWhen(dateStr) || new Date()
         let g = groups.get(key)
         if (!g) { g = { kind: p.kind, name: p.name, first: when, last: when, season: 0, episode: 0 }; groups.set(key, g) }
         if (when < g.first) g.first = when
@@ -460,11 +465,14 @@ function Watchlist({ user }) {
           g.episode = p.episode || 0
         }
       }
-      const seen = new Set(items.map((x) => x.kind + '|' + x.title.trim().toLowerCase()))
+      const nk = (k, t) => k + '|' + t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+      const seen = new Set(items.map((x) => nk(x.kind, x.title)))
       const fresh = []
       let skipped = 0
       for (const g of groups.values()) {
-        if (seen.has(g.kind + '|' + g.name.toLowerCase())) { skipped++; continue }
+        const k = nk(g.kind, g.name)
+        if (seen.has(k)) { skipped++; continue }
+        seen.add(k)
         const serie = g.kind === 'Serie'
         fresh.push({
           title: g.name, kind: g.kind, status: serie ? 'todo' : 'done', platform: 'Netflix', genres: [],
